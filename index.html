@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Древо навыков клинка</title>
+  <!-- Подключаем официальный клиент Supabase через CDN -->
+  <script src="https://jsdelivr.net"></script>
+  <style>
+    :root {
+      --bg-color: #141615;
+      --panel-bg: rgba(18, 22, 20, 0.95);
+      --border-emerald: #1f6e43;
+      --glow-emerald: #2eff8a;
+      --text-main: #e2ede7;
+      --text-muted: #8fa699;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+      overflow-x: hidden;
+    }
+
+    .hud-header {
+      background: var(--panel-bg);
+      border: 1px solid var(--border-emerald);
+      box-shadow: 0 0 15px rgba(46, 255, 138, 0.15);
+      padding: 12px 24px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      z-index: 10;
+    }
+
+    .hud-title {
+      font-size: 15px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .points-counter {
+      font-size: 22px;
+      font-weight: bold;
+      color: var(--glow-emerald);
+      text-shadow: 0 0 8px rgba(46, 255, 138, 0.5);
+    }
+
+    .sync-status {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-muted);
+    }
+
+    .sync-status.ok { color: var(--glow-emerald); }
+    .sync-status.saving { color: #ffd166; }
+    .sync-status.error { color: #ff6b6b; }
+
+    .hud-btn {
+      background: rgba(31, 110, 67, 0.2);
+      border: 1px solid #3c4a42;
+      color: var(--text-main);
+      padding: 6px 12px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: 0.2s;
+    }
+
+    .hud-btn:hover {
+      border-color: #ff6b6b;
+      background: rgba(140, 35, 35, 0.4);
+      color: #fff;
+    }
+
+    .tree-wrapper {
+      position: relative;
+      width: 100%;
+      max-width: 540px;
+      aspect-ratio: 3 / 4;
+      border-radius: 12px;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
+      background: #1d1f1e;
+    }
+
+    .sword-bg {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 12px;
+      display: block;
+    }
+
+    .connections-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .connection-line {
+      stroke: rgba(120, 130, 125, 0.35);
+      stroke-width: 2.5;
+      stroke-dasharray: 5, 5;
+      transition: all 0.4s ease;
+    }
+
+    .connection-line.available {
+      stroke: rgba(46, 255, 138, 0.45);
+      stroke-dasharray: none;
+    }
+
+    .connection-line.active {
+      stroke: var(--glow-emerald);
+      stroke-width: 3.5;
+      stroke-dasharray: none;
+      filter: drop-shadow(0 0 6px var(--glow-emerald));
+    }
+
+    .talent-node {
+      position: absolute;
+      width: 48px;
+      height: 48px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      cursor: pointer;
+      z-index: 5;
+      transition: transform 0.25s ease, filter 0.3s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .talent-node img,
+    .talent-node svg {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+      border-radius: 50%;
+    }
+
+    .talent-node.locked {
+      filter: grayscale(100%) brightness(0.65);
+      opacity: 0.85;
+    }
+
+    .talent-node.locked:hover {
+      transform: translate(-50%, -50%) scale(1.08);
+      filter: grayscale(80%) brightness(0.85);
+    }
+
+    .talent-node.available {
+      filter: grayscale(40%) brightness(0.95);
+      animation: pulseAvailable 2s infinite;
+    }
+
+    .talent-node.available:hover {
+      transform: translate(-50%, -50%) scale(1.15);
+      filter: brightness(1.1);
+    }
+
+    .talent-node.active {
+      filter: drop-shadow(0 0 10px var(--glow-emerald)) brightness(1.15);
+      transform: translate(-50%, -50%) scale(1.08);
+    }
+
+    .talent-node.active:hover {
+      transform: translate(-50%, -50%) scale(1.16);
+    }
+
+    .talent-node.hidden-talent {
+      display: none;
+    }
+
+    @keyframes pulseAvailable {
+      0% { box-shadow: 0 0 0 0 rgba(46, 255, 138, 0.4); }
+      70% { box-shadow: 0 0 0 10px rgba(46, 255, 138, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(46, 255, 138, 0); }
+    }
+
+    .tooltip-modal {
+      position: fixed;
+      width: 310px;
+      background: var(--panel-bg);
+      border: 1px solid var(--border-emerald);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.9), 0 0 15px rgba(46, 255, 138, 0.2);
+      border-radius: 10px;
+      padding: 16px;
+      z-index: 100;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      backdrop-filter: blur(6px);
+    }
+
+    .tooltip-modal.visible {
+      display: flex;
+      animation: fadeIn 0.18s ease-out;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .tooltip-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 1px solid rgba(46, 255, 138, 0.2);
+      padding-bottom: 8px;
+    }
+
+    .tooltip-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--glow-emerald);
+    }
+
+    .tooltip-close {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 18px;
+      cursor: pointer;
+      line-height: 1;
+    }
+
+    .tooltip-close:hover {
+      color: #fff;
+    }
+
+    .tooltip-branch {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+
+    .tooltip-desc {
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--text-main);
+    }
+
+    .tooltip-status {
+      font-size: 12px;
+      color: #ff6b6b;
+      min-height: 16px;
+    }
+
+    .activate-btn {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid var(--glow-emerald);
+      background: rgba(31, 110, 67, 0.35);
+      color: #fff;
+      font-weight: 600;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .activate-btn:hover:not(:disabled) {
+      background: var(--border-emerald);
+      box-shadow: 0 0 12px rgba(46, 255, 138, 0.45);
+    }
+
+    .activate-btn:disabled {
+      border-color: #3c4741;
+      background: rgba(40, 45, 42, 0.4);
+      color: #6b7871;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="hud-header">
+    <span class="hud-title">Очки талантов:</span>
+    <span class="points-counter" id="pointsDisplay">1 / 1</span>
+    <span class="sync-status" id="syncStatus">Подключение к БД...</span>
+    <button class="hud-btn" id="resetBtn" title="Сбросить прогресс в БД">Сброс</button>
+  </div>
+
+  <div class="tree-wrapper" id="treeWrapper">
+    <img src="sword.png" alt="Клинок Безумия" class="sword-bg" id="swordImg"
+         onerror="this.style.background='#242625'; this.alt='Положите файл sword.png в репозиторий';" />
+    <svg class="connections-layer" id="connectionsSvg"></svg>
+    <div id="nodesContainer"></div>
+  </div>
+
+  <div class="tooltip-modal" id="talentTooltip">
+    <div class="tooltip-header">
+      <div>
+        <div class="tooltip-branch" id="tooltipBranch">Ветвь</div>
+        <div class="tooltip-title" id="tooltipTitle">Название таланта</div>
+      </div>
+      <button class="tooltip-close" id="closeTooltip">&times;</button>
+    </div>
+    <div class="tooltip-desc" id="tooltipDesc">Описание таланта</div>
+    <div class="tooltip-status" id="tooltipStatus"></div>
+    <button class="activate-btn" id="activateBtn">Активировать талант</button>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. ПОДКЛЮЧЕНИЕ К SUPABASE
+    // =========================================================================
+    const SUPABASE_URL = 'https://wqbrdaorsnrusmmpihwj.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_CXpgSDQlE9NBRFF0rWhc2A__Ha9iVs2';
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // Имя записи в БД можно передавать через URL: ?save=hero1 (по умолчанию 'default_blade')
+    const urlParams = new URLSearchParams(window.location.search);
+    const SAVE_ID = urlParams.get('save') || 'default_blade';
+
+    // =========================================================================
+    // 2. ДАННЫЕ ДРЕВА ТАЛАНТОВ
+    // =========================================================================
+    const MAX_TALENT_POINTS = 1;
+    let availablePoints = MAX_TALENT_POINTS;
+    let isBusy = false;
+
+    const GRAY_D20_IMG = 'd20_gray.png';
+    const GREEN_D20_POOL = [
+      'd20_green_1.png', 'd20_green_2.png', 'd20_green_3.png', 'd20_green_4.png',
+      'd20_green_5.png', 'd20_green_6.png', 'd20_green_7.png', 'd20_green_8.png',
+      'd20_green_9.png', 'd20_green_10.png', 'd20_green_11.png'
+    ];
+    const DAEDRIC_GLYPHS = ['C', 'E', 'F', 'G', 'M', 'N', 'O', 'P', 'T', 'W', 'Z'];
+
+    const talentsData = [
+      { id: 'root', name: 'Название таланта стартовый № 0', branch: 'Стартовый талант', desc: 'Описание таланта стартовый № 0', x: 51.5, y: 72.5, parents: [], active: true, isRoot: true, isHidden: false, assignedGreenIcon: null },
+      
+      // Левая ветвь
+      { id: 'left_1', name: 'Название таланта ветвь левая № 1', branch: 'Ветвь левая', desc: 'Описание таланта ветвь левая № 1', x: 31.5, y: 63.0, parents: ['root'], active: false, isHidden: false, assignedGreenIcon: null },
+      { id: 'left_2', name: 'Название таланта ветвь левая № 2', branch: 'Ветвь левая', desc: 'Описание таланта ветвь левая № 2', x: 31.0, y: 55.0, parents: ['left_1'], active: false, isHidden: false, assignedGreenIcon: null },
+      { id: 'left_3', name: 'Название таланта ветвь левая № 3', branch: 'Ветвь левая', desc: 'Описание таланта ветвь левая № 3', x: 31.8, y: 44.5, parents: ['left_2'], active: false, isHidden: false, assignedGreenIcon: null },
+      { id: 'left_4', name: 'Название таланта ветвь левая № 4', branch: 'Ветвь левая', desc: 'Описание таланта ветвь левая № 4', x: 32.8, y: 33.2, parents: ['left_3'], active: false, isHidden: false, assignedGreenIcon: null },
+      { id: 'left_5', name: 'Название таланта ветвь левая № 5', branch: 'Ветвь левая', desc: 'Описание таланта ветвь левая № 5', x: 31.8, y: 23.0, parents: ['left_4'], active: false, isHidden: false, assignedGreenIcon: null },
+
+      // Правая ветвь
+      { id: 'right_1', name: 'Название таланта ветвь правая № 1', branch: 'Ветвь правая', desc: 'Описание таланта ветвь правая № 1', x: 71.5, y: 63.0, parents: ['root'], active: false, isHidden: false, assignedGreenIcon: null },
+      { id: 'right_2', name: 'Название таланта ветвь правая № 2', branch: 'Ветвь правая', desc: 'Описание таланта ветвь правая № 2', x: 72.5, y: 55.0, parents: ['right_1'], active: false, isHidden: false, assignedGreenIcon: null },
+      { id: 'right_3', name: 'Название таланта ветвь правая № 3', branch: 'Ветвь правая', desc: 'Описание таланта ветвь правая № 3', x: 72.5, y: 44.5, parents: ['right_2'], active: false, isHidden: false, assignedGreenIcon: null },
+      { id: 'right_4', name: 'Название таланта ветвь правая № 4', branch: 'Ветвь правая', desc: 'Описание таланта ветвь правая № 4', x: 73.2, y: 34.5, parents: ['right_3'], active: false, isHidden: false, assignedGreenIcon: null },
+      { id: 'right_5', name: 'Название таланта ветвь правая № 5', branch: 'Ветвь правая', desc: 'Описание таланта ветвь правая № 5', x: 72.5, y: 23.0, parents: ['right_4'], active: false, isHidden: false, assignedGreenIcon: null },
+
+      // Финальный скрытый талант
+      { id: 'final_hidden', name: 'Название таланта финальный № 6', branch: 'Финальный талант', desc: 'Описание таланта финальный № 6', x: 51.8, y: 14.5, parents: ['left_5', 'right_5'], active: false, isHidden: true, assignedGreenIcon: null }
+    ];
+
+    const syncStatusEl = document.getElementById('syncStatus');
+    const nodesContainer = document.getElementById('nodesContainer');
+    const connectionsSvg = document.getElementById('connectionsSvg');
+    const pointsDisplay = document.getElementById('pointsDisplay');
+    const tooltip = document.getElementById('talentTooltip');
+    const tooltipBranch = document.getElementById('tooltipBranch');
+    const tooltipTitle = document.getElementById('tooltipTitle');
+    const tooltipDesc = document.getElementById('tooltipDesc');
+    const tooltipStatus = document.getElementById('tooltipStatus');
+    const activateBtn = document.getElementById('activateBtn');
+    const closeTooltipBtn = document.getElementById('closeTooltip');
+    const resetBtn = document.getElementById('resetBtn');
+
+    let selectedTalentId = null;
+
+    function setSyncStatus(text, type = '') {
+      syncStatusEl.textContent = text;
+      syncStatusEl.className = 'sync-status ' + type;
+    }
+
+    function getRandomGreenD20() {
+      const idx = Math.floor(Math.random() * GREEN_D20_POOL.length);
+      return {
+        src: GREEN_D20_POOL[idx],
+        glyph: DAEDRIC_GLYPHS[idx % DAEDRIC_GLYPHS.length]
+      };
+    }
+
+    // =========================================================================
+    // 3. ЧТЕНИЕ И ЗАПИСЬ В SUPABASE
+    // =========================================================================
+
+    function serializeNodes() {
+      const state = {};
+      talentsData.forEach(t => {
+        state[t.id] = {
+          active: t.active,
+          isHidden: t.isHidden,
+          assignedGreenIcon: t.assignedGreenIcon
+        };
+      });
+      return state;
+    }
+
+    function applyNodes(nodesState) {
+      if (!nodesState) return;
+      talentsData.forEach(t => {
+        if (nodesState[t.id]) {
+          t.active = Boolean(nodesState[t.id].active);
+          t.isHidden = Boolean(nodesState[t.id].isHidden);
+          t.assignedGreenIcon = nodesState[t.id].assignedGreenIcon || null;
+        }
+      });
+    }
+
+    async function loadFromDatabase() {
+      setSyncStatus('Загрузка из БД...', 'saving');
+      try {
+        const { data, error } = await db
+          .from('blade_saves')
+          .select('*')
+          .eq('id', SAVE_ID)
+          .maybeSingle();
+
+        if (error) throw error;
+
+        if (data) {
+          availablePoints = data.available_points;
+          applyNodes(data.nodes);
+          setSyncStatus(`Синхронизировано (${SAVE_ID})`, 'ok');
+        } else {
+          talentsData.find(t => t.id === 'root').assignedGreenIcon = getRandomGreenD20();
+          await saveToDatabase();
+        }
+      } catch (err) {
+        console.error('Ошибка чтения Supabase:', err);
+        setSyncStatus('Ошибка подключения к БД', 'error');
+        if (!talentsData.find(t => t.id === 'root').assignedGreenIcon) {
+          talentsData.find(t => t.id === 'root').assignedGreenIcon = getRandomGreenD20();
+        }
+      }
+      renderNodes();
+    }
+
+    async function saveToDatabase() {
+      isBusy = true;
+      setSyncStatus('Сохранение в БД...', 'saving');
+      try {
+        const { error } = await db
+          .from('blade_saves')
+          .upsert({
+            id: SAVE_ID,
+            available_points: availablePoints,
+            nodes: serializeNodes(),
+            updated_at: new Date().toISOString()
+          });
+
+        if (error) throw error;
+        setSyncStatus(`Сохранено (${SAVE_ID})`, 'ok');
+      } catch (err) {
+        console.error('Ошибка записи Supabase:', err);
+        setSyncStatus('Ошибка сохранения в БД', 'error');
+      } finally {
+        isBusy = false;
+      }
+    }
+
+    // =========================================================================
+    // 4. ОТРИСОВКА ИНТЕРФЕЙСА
+    // =========================================================================
+
+    function isTalentUnlockable(talent) {
+      if (talent.isRoot || talent.active) return false;
+      return talent.parents.some(parentId => {
+        const parent = talentsData.find(t => t.id === parentId);
+        return parent && parent.active;
+      });
+    }
+
+    function createFallbackD20Svg(isActive, glyph = '') {
+      const fillMain = isActive ? '#175432' : '#4a4f4d';
+      const fillInner = isActive ? '#0d361f' : '#323635';
+      const strokeColor = isActive ? '#2eff8a' : '#7b827f';
+      return `
+        <svg viewBox="0 0 100 100" xmlns="http://w3.org">
+          <polygon points="50,4 93,28 93,72 50,96 7,72 7,28" fill="${fillMain}" stroke="${strokeColor}" stroke-width="3"/>
+          <polygon points="50,22 77,67 23,67" fill="${fillInner}" stroke="${strokeColor}" stroke-width="2"/>
+          <line x1="50" y1="4" x2="50" y2="22" stroke="${strokeColor}" stroke-width="2"/>
+          <line x1="93" y1="28" x2="77" y2="67" stroke="${strokeColor}" stroke-width="2"/>
+          <line x1="7" y1="28" x2="23" y2="67" stroke="${strokeColor}" stroke-width="2"/>
+          <line x1="93" y1="72" x2="77" y2="67" stroke="${strokeColor}" stroke-width="2"/>
+          <line x1="7" y1="72" x2="23" y2="67" stroke="${strokeColor}" stroke-width="2"/>
+          <line x1="50" y1="96" x2="77" y2="67" stroke="${strokeColor}" stroke-width="2"/>
+          <line x1="50" y1="96" x2="23" y2="67" stroke="${strokeColor}" stroke-width="2"/>
+          ${isActive ? `<text x="50" y="57" text-anchor="middle" fill="#6bffad" font-size="22" font-weight="bold" font-family="serif">${glyph}</text>` : ''}
+        </svg>
+      `;
+    }
+
+    function renderConnections() {
+      connectionsSvg.innerHTML = '';
+      talentsData.forEach(talent => {
+        if (talent.isHidden) return;
+        talent.parents.forEach(parentId => {
+          const parent = talentsData.find(t => t.id === parentId);
+          if (!parent || parent.isHidden) return;
+
+          const line = document.createElementNS('http://w3.org', 'line');
+          line.setAttribute('x1', `${parent.x}%`);
+          line.setAttribute('y1', `${parent.y}%`);
+          line.setAttribute('x2', `${talent.x}%`);
+          line.setAttribute('y2', `${talent.y}%`);
+          line.classList.add('connection-line');
+
+          if (parent.active && talent.active) {
+            line.classList.add('active');
+          } else if (parent.active) {
+            line.classList.add('available');
+          }
+          connectionsSvg.appendChild(line);
+        });
+      });
+    }
+
+    function renderNodes() {
+      nodesContainer.innerHTML = '';
+      pointsDisplay.textContent = `${availablePoints} / ${MAX_TALENT_POINTS}`;
+
+      talentsData.forEach(talent => {
+        const node = document.createElement('div');
+        node.classList.add('talent-node');
+        node.style.left = `${talent.x}%`;
+        node.style.top = `${talent.y}%`;
+        node.dataset.id = talent.id;
+
+        if (talent.isHidden) node.classList.add('hidden-talent');
+
+        const unlockable = isTalentUnlockable(talent);
+        if (talent.active) node.classList.add('active');
+        else if (unlockable) node.classList.add('available');
+        else node.classList.add('locked');
+
+        const img = document.createElement('img');
+        if (talent.active && talent.assignedGreenIcon) {
+          img.src = talent.assignedGreenIcon.src;
+          img.onerror = () => {
+            node.innerHTML = createFallbackD20Svg(true, talent.assignedGreenIcon.glyph);
+          };
+        } else {
+          img.src = GRAY_D20_IMG;
+          img.onerror = () => {
+            node.innerHTML = createFallbackD20Svg(false);
+          };
+        }
+
+        node.appendChild(img);
+
+        if (!talent.isRoot) {
+          node.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openTalentTooltip(talent, node);
+          });
+        }
+
+        nodesContainer.appendChild(node);
+      });
+
+      renderConnections();
+    }
+
+    function openTalentTooltip(talent, nodeElement) {
+      selectedTalentId = talent.id;
+      tooltipBranch.textContent = talent.branch;
+      tooltipTitle.textContent = talent.name;
+      tooltipDesc.textContent = talent.desc;
+
+      const unlockable = isTalentUnlockable(talent);
+
+      if (talent.active) {
+        tooltipStatus.style.color = '#2eff8a';
+        tooltipStatus.textContent = 'Талант уже активирован.';
+        activateBtn.textContent = 'Активировано';
+        activateBtn.disabled = true;
+      } else if (!unlockable) {
+        tooltipStatus.style.color = '#ff7b7b';
+        tooltipStatus.textContent = 'Сначала активируйте предыдущий талант в ветви.';
+        activateBtn.textContent = 'Недоступно';
+        activateBtn.disabled = true;
+      } else if (availablePoints <= 0) {
+        tooltipStatus.style.color = '#ff7b7b';
+        tooltipStatus.textContent = 'Достигнут лимит очков талантов (0 доступно).';
+        activateBtn.textContent = 'Нет очков талантов';
+        activateBtn.disabled = true;
+      } else {
+        tooltipStatus.style.color = '#8fa699';
+        tooltipStatus.textContent = 'Стоимость: 1 очко таланта';
+        activateBtn.textContent = 'Активировать талант';
+        activateBtn.disabled = false;
+      }
+
+      tooltip.classList.add('visible');
+
+      const rect = nodeElement.getBoundingClientRect();
+      const tooltipWidth = 310;
+      const tooltipHeight = tooltip.offsetHeight || 200;
+
+      let left = rect.right + 14;
+      if (left + tooltipWidth > window.innerWidth - 16) left = rect.left - tooltipWidth - 14;
+      if (left < 16) left = Math.max(16, (window.innerWidth - tooltipWidth) / 2);
+
+      let top = rect.top - 20;
+      if (top + tooltipHeight > window.innerHeight - 16) top = window.innerHeight - tooltipHeight - 16;
+      if (top < 16) top = 16;
+
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${top}px`;
+    }
+
+    activateBtn.addEventListener('click', async () => {
+      if (isBusy || !selectedTalentId || availablePoints <= 0) return;
+
+      const talent = talentsData.find(t => t.id === selectedTalentId);
+      if (!talent || talent.active || !isTalentUnlockable(talent)) return;
+
+      talent.active = true;
+      talent.assignedGreenIcon = getRandomGreenD20();
+      availablePoints -= 1;
+
+      const leftTop = talentsData.find(t => t.id === 'left_5');
+      const rightTop = talentsData.find(t => t.id === 'right_5');
+      const finalNode = talentsData.find(t => t.id === 'final_hidden');
+      if (leftTop.active && rightTop.active && finalNode) {
+        finalNode.isHidden = false;
+      }
+
+      renderNodes();
+      const updatedNodeEl = document.querySelector(`.talent-node[data-id="${talent.id}"]`);
+      if (updatedNodeEl) openTalentTooltip(talent, updatedNodeEl);
+
+      await saveToDatabase();
+    });
+
+    closeTooltipBtn.addEventListener('click', () => {
+      tooltip.classList.remove('visible');
+      selectedTalentId = null;
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!tooltip.contains(e.target) && !e.target.closest('.talent-node')) {
+        tooltip.classList.remove('visible');
+        selectedTalentId = null;
+      }
+    });
+
+    resetBtn.addEventListener('click', async () => {
+      if (isBusy) return;
+      availablePoints = MAX_TALENT_POINTS;
+      talentsData.forEach(t => {
+        if (!t.isRoot) {
+          t.active = false;
+          t.assignedGreenIcon = null;
+        } else {
+          t.assignedGreenIcon = getRandomGreenD20();
+        }
+        if (t.id === 'final_hidden') {
+          t.isHidden = true;
+        }
+      });
+      tooltip.classList.remove('visible');
+      selectedTalentId = null;
+      renderNodes();
+      await saveToDatabase();
+    });
+
+    loadFromDatabase();
+  </script>
+</body>
+</html>
