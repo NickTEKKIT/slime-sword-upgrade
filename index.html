@@ -4,12 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Древо навыков клинка</title>
-  <!-- Подключаем официальный клиент Supabase через CDN -->
   <script src="https://jsdelivr.net"></script>
   <style>
     :root {
       --bg-color: #141615;
-      --panel-bg: rgba(18, 22, 20, 0.95);
+      --panel-bg: rgba(18, 22, 20, 0.96);
       --border-emerald: #1f6e43;
       --glow-emerald: #2eff8a;
       --text-main: #e2ede7;
@@ -47,7 +46,7 @@
       align-items: center;
       justify-content: center;
       gap: 14px;
-      z-index: 10;
+      z-index: 20;
     }
 
     .hud-title {
@@ -76,39 +75,34 @@
     .sync-status.saving { color: #ffd166; }
     .sync-status.error { color: #ff6b6b; }
 
-    .hud-btn {
-      background: rgba(31, 110, 67, 0.2);
-      border: 1px solid #3c4a42;
-      color: var(--text-main);
-      padding: 6px 12px;
-      border-radius: 5px;
-      cursor: pointer;
-      font-size: 12px;
-      transition: 0.2s;
-    }
-
-    .hud-btn:hover {
-      border-color: #ff6b6b;
-      background: rgba(140, 35, 35, 0.4);
-      color: #fff;
-    }
-
+    /* Контейнер меча с фиксированными пропорциями */
     .tree-wrapper {
       position: relative;
-      width: 100%;
-      max-width: 540px;
-      aspect-ratio: 3 / 4;
+      width: 540px;
+      height: 720px;
+      max-width: 95vw;
       border-radius: 12px;
       box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
       background: #1d1f1e;
+      overflow: hidden;
+    }
+
+    @media (max-width: 580px) {
+      .tree-wrapper {
+        width: 95vw;
+        height: 126.6vw;
+      }
     }
 
     .sword-bg {
+      position: absolute;
+      top: 0;
+      left: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
-      border-radius: 12px;
-      display: block;
+      z-index: 1;
+      pointer-events: none;
     }
 
     .connections-layer {
@@ -118,18 +112,27 @@
       width: 100%;
       height: 100%;
       pointer-events: none;
-      z-index: 2;
+      z-index: 5;
+    }
+
+    #nodesContainer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 10;
     }
 
     .connection-line {
-      stroke: rgba(120, 130, 125, 0.35);
+      stroke: rgba(150, 160, 155, 0.45);
       stroke-width: 2.5;
       stroke-dasharray: 5, 5;
       transition: all 0.4s ease;
     }
 
     .connection-line.available {
-      stroke: rgba(46, 255, 138, 0.45);
+      stroke: rgba(46, 255, 138, 0.55);
       stroke-dasharray: none;
     }
 
@@ -140,6 +143,7 @@
       filter: drop-shadow(0 0 6px var(--glow-emerald));
     }
 
+    /* Узел таланта (D20) */
     .talent-node {
       position: absolute;
       width: 48px;
@@ -147,11 +151,12 @@
       transform: translate(-50%, -50%);
       border-radius: 50%;
       cursor: pointer;
-      z-index: 5;
-      transition: transform 0.25s ease, filter 0.3s ease;
+      z-index: 15;
+      transition: transform 0.2s ease, filter 0.3s ease;
       display: flex;
       align-items: center;
       justify-content: center;
+      background: rgba(15, 18, 16, 0.4);
     }
 
     .talent-node img,
@@ -161,53 +166,55 @@
       object-fit: contain;
       pointer-events: none;
       border-radius: 50%;
+      display: block;
     }
 
     .talent-node.locked {
-      filter: grayscale(100%) brightness(0.65);
-      opacity: 0.85;
+      filter: grayscale(100%) brightness(0.75);
+      opacity: 0.9;
     }
 
     .talent-node.locked:hover {
-      transform: translate(-50%, -50%) scale(1.08);
-      filter: grayscale(80%) brightness(0.85);
+      transform: translate(-50%, -50%) scale(1.1);
+      filter: grayscale(70%) brightness(0.95);
     }
 
     .talent-node.available {
-      filter: grayscale(40%) brightness(0.95);
+      filter: brightness(1);
       animation: pulseAvailable 2s infinite;
     }
 
     .talent-node.available:hover {
-      transform: translate(-50%, -50%) scale(1.15);
-      filter: brightness(1.1);
+      transform: translate(-50%, -50%) scale(1.18);
+      filter: brightness(1.15);
     }
 
     .talent-node.active {
       filter: drop-shadow(0 0 10px var(--glow-emerald)) brightness(1.15);
-      transform: translate(-50%, -50%) scale(1.08);
+      transform: translate(-50%, -50%) scale(1.1);
     }
 
     .talent-node.active:hover {
-      transform: translate(-50%, -50%) scale(1.16);
+      transform: translate(-50%, -50%) scale(1.18);
     }
 
     .talent-node.hidden-talent {
-      display: none;
+      display: none !important;
     }
 
     @keyframes pulseAvailable {
-      0% { box-shadow: 0 0 0 0 rgba(46, 255, 138, 0.4); }
+      0% { box-shadow: 0 0 0 0 rgba(46, 255, 138, 0.5); }
       70% { box-shadow: 0 0 0 10px rgba(46, 255, 138, 0); }
       100% { box-shadow: 0 0 0 0 rgba(46, 255, 138, 0); }
     }
 
+    /* Всплывающее контекстное окно */
     .tooltip-modal {
       position: fixed;
       width: 310px;
       background: var(--panel-bg);
       border: 1px solid var(--border-emerald);
-      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.9), 0 0 15px rgba(46, 255, 138, 0.2);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.95), 0 0 15px rgba(46, 255, 138, 0.25);
       border-radius: 10px;
       padding: 16px;
       z-index: 100;
@@ -219,7 +226,7 @@
 
     .tooltip-modal.visible {
       display: flex;
-      animation: fadeIn 0.18s ease-out;
+      animation: fadeIn 0.16s ease-out;
     }
 
     @keyframes fadeIn {
@@ -245,7 +252,7 @@
       background: none;
       border: none;
       color: var(--text-muted);
-      font-size: 18px;
+      font-size: 20px;
       cursor: pointer;
       line-height: 1;
     }
@@ -309,12 +316,10 @@
     <span class="hud-title">Очки талантов:</span>
     <span class="points-counter" id="pointsDisplay">1 / 1</span>
     <span class="sync-status" id="syncStatus">Подключение к БД...</span>
-    <button class="hud-btn" id="resetBtn" title="Сбросить прогресс в БД">Сброс</button>
   </div>
 
   <div class="tree-wrapper" id="treeWrapper">
-    <img src="sword.png" alt="Клинок Безумия" class="sword-bg" id="swordImg"
-         onerror="this.style.background='#242625'; this.alt='Положите файл sword.png в репозиторий';" />
+    <img src="./sword.png" alt="Клинок Безумия" class="sword-bg" id="swordImg" />
     <svg class="connections-layer" id="connectionsSvg"></svg>
     <div id="nodesContainer"></div>
   </div>
@@ -333,29 +338,22 @@
   </div>
 
   <script>
-    // =========================================================================
-    // 1. ПОДКЛЮЧЕНИЕ К SUPABASE
-    // =========================================================================
-    const SUPABASE_URL = 'https://wqbrdaorsnrusmmpihwj.supabase.co';
+    const SUPABASE_URL = 'https://supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_CXpgSDQlE9NBRFF0rWhc2A__Ha9iVs2';
     const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    // Имя записи в БД можно передавать через URL: ?save=hero1 (по умолчанию 'default_blade')
     const urlParams = new URLSearchParams(window.location.search);
     const SAVE_ID = urlParams.get('save') || 'default_blade';
 
-    // =========================================================================
-    // 2. ДАННЫЕ ДРЕВА ТАЛАНТОВ
-    // =========================================================================
     const MAX_TALENT_POINTS = 1;
     let availablePoints = MAX_TALENT_POINTS;
     let isBusy = false;
 
-    const GRAY_D20_IMG = 'd20_gray.png';
+    const GRAY_D20_IMG = './d20_gray.png';
     const GREEN_D20_POOL = [
-      'd20_green_1.png', 'd20_green_2.png', 'd20_green_3.png', 'd20_green_4.png',
-      'd20_green_5.png', 'd20_green_6.png', 'd20_green_7.png', 'd20_green_8.png',
-      'd20_green_9.png', 'd20_green_10.png', 'd20_green_11.png'
+      './d20_green_1.png', './d20_green_2.png', './d20_green_3.png', './d20_green_4.png',
+      './d20_green_5.png', './d20_green_6.png', './d20_green_7.png', './d20_green_8.png',
+      './d20_green_9.png', './d20_green_10.png', './d20_green_11.png'
     ];
     const DAEDRIC_GLYPHS = ['C', 'E', 'F', 'G', 'M', 'N', 'O', 'P', 'T', 'W', 'Z'];
 
@@ -391,7 +389,6 @@
     const tooltipStatus = document.getElementById('tooltipStatus');
     const activateBtn = document.getElementById('activateBtn');
     const closeTooltipBtn = document.getElementById('closeTooltip');
-    const resetBtn = document.getElementById('resetBtn');
 
     let selectedTalentId = null;
 
@@ -407,10 +404,6 @@
         glyph: DAEDRIC_GLYPHS[idx % DAEDRIC_GLYPHS.length]
       };
     }
-
-    // =========================================================================
-    // 3. ЧТЕНИЕ И ЗАПИСЬ В SUPABASE
-    // =========================================================================
 
     function serializeNodes() {
       const state = {};
@@ -436,6 +429,10 @@
     }
 
     async function loadFromDatabase() {
+      // Отрисовываем узлы сразу, не дожидаясь ответа сети
+      talentsData.find(t => t.id === 'root').assignedGreenIcon = getRandomGreenD20();
+      renderNodes();
+
       setSyncStatus('Загрузка из БД...', 'saving');
       try {
         const { data, error } = await db
@@ -449,17 +446,16 @@
         if (data) {
           availablePoints = data.available_points;
           applyNodes(data.nodes);
+          if (!talentsData.find(t => t.id === 'root').assignedGreenIcon) {
+            talentsData.find(t => t.id === 'root').assignedGreenIcon = getRandomGreenD20();
+          }
           setSyncStatus(`Синхронизировано (${SAVE_ID})`, 'ok');
         } else {
-          talentsData.find(t => t.id === 'root').assignedGreenIcon = getRandomGreenD20();
           await saveToDatabase();
         }
       } catch (err) {
         console.error('Ошибка чтения Supabase:', err);
-        setSyncStatus('Ошибка подключения к БД', 'error');
-        if (!talentsData.find(t => t.id === 'root').assignedGreenIcon) {
-          talentsData.find(t => t.id === 'root').assignedGreenIcon = getRandomGreenD20();
-        }
+        setSyncStatus('Локальный режим (нет связи с БД)', 'error');
       }
       renderNodes();
     }
@@ -487,10 +483,6 @@
       }
     }
 
-    // =========================================================================
-    // 4. ОТРИСОВКА ИНТЕРФЕЙСА
-    // =========================================================================
-
     function isTalentUnlockable(talent) {
       if (talent.isRoot || talent.active) return false;
       return talent.parents.some(parentId => {
@@ -502,7 +494,7 @@
     function createFallbackD20Svg(isActive, glyph = '') {
       const fillMain = isActive ? '#175432' : '#4a4f4d';
       const fillInner = isActive ? '#0d361f' : '#323635';
-      const strokeColor = isActive ? '#2eff8a' : '#7b827f';
+      const strokeColor = isActive ? '#2eff8a' : '#8e9693';
       return `
         <svg viewBox="0 0 100 100" xmlns="http://w3.org">
           <polygon points="50,4 93,28 93,72 50,96 7,72 7,28" fill="${fillMain}" stroke="${strokeColor}" stroke-width="3"/>
@@ -577,12 +569,11 @@
 
         node.appendChild(img);
 
-        if (!talent.isRoot) {
-          node.addEventListener('click', (e) => {
-            e.stopPropagation();
-            openTalentTooltip(talent, node);
-          });
-        }
+        // Все видимые таланты кликабельны
+        node.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openTalentTooltip(talent, node);
+        });
 
         nodesContainer.appendChild(node);
       });
@@ -672,26 +663,6 @@
         tooltip.classList.remove('visible');
         selectedTalentId = null;
       }
-    });
-
-    resetBtn.addEventListener('click', async () => {
-      if (isBusy) return;
-      availablePoints = MAX_TALENT_POINTS;
-      talentsData.forEach(t => {
-        if (!t.isRoot) {
-          t.active = false;
-          t.assignedGreenIcon = null;
-        } else {
-          t.assignedGreenIcon = getRandomGreenD20();
-        }
-        if (t.id === 'final_hidden') {
-          t.isHidden = true;
-        }
-      });
-      tooltip.classList.remove('visible');
-      selectedTalentId = null;
-      renderNodes();
-      await saveToDatabase();
     });
 
     loadFromDatabase();
