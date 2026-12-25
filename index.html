@@ -75,7 +75,6 @@
     .sync-status.saving { color: #ffd166; }
     .sync-status.error { color: #ff6b6b; }
 
-    /* Контейнер меча с фиксированными пропорциями */
     .tree-wrapper {
       position: relative;
       width: 540px;
@@ -143,7 +142,6 @@
       filter: drop-shadow(0 0 6px var(--glow-emerald));
     }
 
-    /* Узел таланта (D20) */
     .talent-node {
       position: absolute;
       width: 48px;
@@ -156,7 +154,6 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: rgba(15, 18, 16, 0.4);
     }
 
     .talent-node img,
@@ -208,7 +205,6 @@
       100% { box-shadow: 0 0 0 0 rgba(46, 255, 138, 0); }
     }
 
-    /* Всплывающее контекстное окно */
     .tooltip-modal {
       position: fixed;
       width: 310px;
@@ -315,7 +311,7 @@
   <div class="hud-header">
     <span class="hud-title">Очки талантов:</span>
     <span class="points-counter" id="pointsDisplay">1 / 1</span>
-    <span class="sync-status" id="syncStatus">Подключение к БД...</span>
+    <span class="sync-status" id="syncStatus">Загрузка...</span>
   </div>
 
   <div class="tree-wrapper" id="treeWrapper">
@@ -340,7 +336,11 @@
   <script>
     const SUPABASE_URL = 'https://supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_CXpgSDQlE9NBRFF0rWhc2A__Ha9iVs2';
-    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let db = null;
+    if (window.supabase && typeof window.supabase.createClient === 'function') {
+      db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    }
 
     const urlParams = new URLSearchParams(window.location.search);
     const SAVE_ID = urlParams.get('save') || 'default_blade';
@@ -429,11 +429,17 @@
     }
 
     async function loadFromDatabase() {
-      // Отрисовываем узлы сразу, не дожидаясь ответа сети
+      // 1. Сначала сразу рисуем иконки на экране
       talentsData.find(t => t.id === 'root').assignedGreenIcon = getRandomGreenD20();
       renderNodes();
 
-      setSyncStatus('Загрузка из БД...', 'saving');
+      if (!db) {
+        setSyncStatus('SDK БД не загружен', 'error');
+        return;
+      }
+
+      // 2. Затем подтягиваем сохранение из Supabase
+      setSyncStatus('Синхронизация...', 'saving');
       try {
         const { data, error } = await db
           .from('blade_saves')
@@ -455,14 +461,15 @@
         }
       } catch (err) {
         console.error('Ошибка чтения Supabase:', err);
-        setSyncStatus('Локальный режим (нет связи с БД)', 'error');
+        setSyncStatus('Ошибка БД (проверьте таблицу)', 'error');
       }
       renderNodes();
     }
 
     async function saveToDatabase() {
+      if (!db) return;
       isBusy = true;
-      setSyncStatus('Сохранение в БД...', 'saving');
+      setSyncStatus('Сохранение...', 'saving');
       try {
         const { error } = await db
           .from('blade_saves')
@@ -569,7 +576,6 @@
 
         node.appendChild(img);
 
-        // Все видимые таланты кликабельны
         node.addEventListener('click', (e) => {
           e.stopPropagation();
           openTalentTooltip(talent, node);
